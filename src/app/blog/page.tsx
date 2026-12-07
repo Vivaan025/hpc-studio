@@ -9,7 +9,7 @@ const BLOG_POSTS: BlogPost[] = [
     author: "HPC Studio",
     tags: ["Triton", "Matrix Multiplication", "Tensor Cores", "Benchmarking"],
     excerpt: "A matmul kernel in a few dozen lines of Python, built step by step from 5% of cuBLAS to 1 to 8% faster at N = 2048 to 16384, and still slower at small sizes. Every number, the things that did not work, and an independent check with Nsight Systems. With an interactive look at why the order of tiles matters.",
-    readTime: "30 min",
+    readTime: "40 min",
     difficulty: "advanced",
   },
   {

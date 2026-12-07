@@ -45,6 +45,46 @@ const B = ({ children }: { children: React.ReactNode }) => (
 const C = ({ children }: { children: React.ReactNode }) => (
   <code className="px-1.5 py-0.5 bg-[#ebe0ca] text-[#2a1c0d] text-xs font-mono">{children}</code>
 );
+/* An outside link. Opens in a new tab so the reader keeps their place. */
+const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
+  <a
+    href={href}
+    target="_blank"
+    rel="noopener noreferrer"
+    className="text-[#2a1c0d] underline decoration-[#967f5e] underline-offset-2 hover:decoration-[#2a1c0d]"
+  >
+    {children}
+  </a>
+);
+
+/* Every outside page the post links to, in one place. */
+const L = {
+  pranjal: "https://cudaforfun.substack.com/p/outperforming-cublas-on-h100-a-worklog",
+  simon: "https://siboehm.com/articles/22/CUDA-MMM",
+  triton: "https://github.com/triton-lang/triton",
+  tritonLang: "https://triton-lang.org/main/python-api/triton.language.html",
+  tritonDot: "https://triton-lang.org/main/python-api/generated/triton.language.dot.html",
+  tritonMatmul: "https://triton-lang.org/main/getting-started/tutorials/03-matrix-multiplication.html",
+  cublas: "https://docs.nvidia.com/cuda/cublas/index.html",
+  cutlass: "https://github.com/NVIDIA/cutlass",
+  ptx: "https://docs.nvidia.com/cuda/parallel-thread-execution/index.html",
+  ptxMma: "https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#warp-level-matrix-instructions-mma",
+  ptxWgmma: "https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-warpgroup-level-matrix-instructions",
+  cudaGrids: "https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html#thread-blocks-and-grids",
+  cudaWarps: "https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html#warps-and-simt",
+  cudaCaps: "https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html#compute-capabilities",
+  cudaGpus: "https://developer.nvidia.com/cuda-gpus",
+  rtx5090: "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/",
+  tensorCores: "https://developer.nvidia.com/blog/programming-tensor-cores-cuda-9/",
+  nsys: "https://docs.nvidia.com/nsight-systems/UserGuide/index.html",
+  nvidiaSmi: "https://docs.nvidia.com/deploy/nvidia-smi/index.html",
+  torchMatmul: "https://docs.pytorch.org/docs/stable/generated/torch.matmul.html",
+  torchSync: "https://docs.pytorch.org/docs/stable/generated/torch.cuda.synchronize.html",
+  hilbert: "https://en.wikipedia.org/wiki/Hilbert_curve",
+  rowMajor: "https://en.wikipedia.org/wiki/Row-_and_column-major_order",
+  fp16: "https://en.wikipedia.org/wiki/Half-precision_floating-point_format",
+};
+
 const Quote = ({ children }: { children: React.ReactNode }) => (
   <blockquote className="border-l-2 border-[#2a1c0d] pl-4 italic text-[#5e4a30] my-6">{children}</blockquote>
 );
@@ -355,17 +395,30 @@ export default function TritonMatmulPost() {
     <article className="max-w-3xl mx-auto">
       <P>
         In this post we will build a matrix multiplication kernel for the RTX 5090, one step at a
-        time, in Triton. We start from a kernel that reaches 5% of cuBLAS and finish with one that
-        outperforms cuBLAS by 1 to 8% for N = 2048 up to 16384. The kernel is a few dozen lines of
-        Python, and every number below comes from a real run with its terminal output next to it.
+        time, in <A href={L.triton}>Triton</A>. We start from a kernel that reaches 5% of cuBLAS
+        and finish with one that outperforms cuBLAS by 1 to 8% for N = 2048 up to 16384. The
+        kernel is a few dozen lines of Python, and every number below comes from a real run with
+        its terminal output next to it.
       </P>
       <P>
-        The idea is borrowed. Pranjal Shankhdhar wrote a worklog called <em>Outperforming cuBLAS on
-        H100</em>, itself a sequel to Simon Boehm&apos;s matmul post, where a CUDA kernel is improved
-        step by step until it beats NVIDIA&apos;s library on a data-center GPU. That post is written in
-        CUDA and PTX for Hopper. This one asks what the same journey looks like with two things
+        <A href={L.cublas}>cuBLAS</A> is NVIDIA&apos;s own library of linear-algebra kernels. When
+        PyTorch multiplies two matrices on a GPU, cuBLAS is what runs. It is written by the people
+        who design the hardware and has been tuned for years, which makes it the natural thing to
+        measure against.
+      </P>
+      <P>
+        The idea is borrowed. Pranjal Shankhdhar wrote a worklog called{" "}
+        <A href={L.pranjal}>Outperforming cuBLAS on H100</A>, itself a sequel to{" "}
+        <A href={L.simon}>Simon Boehm&apos;s matmul worklog</A>, where a CUDA kernel is improved step
+        by step until it beats NVIDIA&apos;s library on a data-center GPU. That post is written in CUDA
+        and PTX for Hopper. This one asks what the same journey looks like with two things
         changed: Triton in place of CUDA, and a consumer GPU in place of an H100. The answer turns
         out to be a different set of optimizations, because the hardware path is different.
+      </P>
+      <P>
+        You do not need to have read either post, or to know CUDA or Triton. Each idea is explained
+        when it is first needed, with a diagram, and each claim is followed by the measurement
+        that backs it. Links go to the official documentation where there is more to read.
       </P>
 
       <Figure
@@ -384,8 +437,19 @@ export default function TritonMatmulPost() {
 
       <H2>Quick recap: how a matmul kernel is structured</H2>
       <P>
-        We compute <C>C[m, n] = A[m, k] × B[k, n]</C>. The large multiplication is broken into
-        output tiles. Each tile is a <C>BM × BN</C> piece of C, and one small program computes it.
+        We compute <C>C = A × B</C>. Each element of C is one row of A paired with one column of
+        B: multiply them element by element and add up the products.
+      </P>
+      <CodeBlock code={"C[i, j] = A[i, 0]·B[0, j] + A[i, 1]·B[1, j] + ... + A[i, N-1]·B[N-1, j]"} language="bash" title="one output element" showLineNumbers={false} />
+      <P>
+        The index that runs along the sum is called k. For N = 4096, one element of C is 4,096
+        multiplies and 4,096 adds. There are 4096 × 4096, about 16.8 million, elements. That is
+        68.7 billion multiply-adds for one matrix product, and a good kernel on this card finishes
+        them in about two thirds of a millisecond.
+      </P>
+      <P>
+        Nobody computes the elements one by one. The large multiplication is broken into output
+        tiles. Each tile is a <C>BM × BN</C> piece of C, and one small program computes it.
       </P>
       <Figure
         title="Diagram · one tile of C and the data it needs"
@@ -399,16 +463,31 @@ export default function TritonMatmulPost() {
         all those blocks. The program keeps a running total in registers, adds to it chunk after
         chunk, and writes it to C at the end. Every kernel in this post has this shape.
       </P>
+      <P>
+        Three sizes describe a kernel, and they come up in every section. <C>BM</C> and{" "}
+        <C>BN</C> are the height and width of the tile. <C>BK</C> is how much of k is read per
+        step. With a 64 × 128 tile and BK = 32 at N = 4096, one program owns 8,192 elements of C
+        and takes 4096 ÷ 32 = 128 steps along k to finish them.
+      </P>
 
       <H2>Triton in four ideas</H2>
       <P>
-        If you have only written CUDA, or neither, these four ideas are all the Triton you need.
+        Triton is a small language inside Python for writing GPU kernels. You decorate a Python
+        function with <C>@triton.jit</C>, and the first time it is called Triton compiles it to
+        GPU code. Everything the kernel can do is in one module,{" "}
+        <A href={L.tritonLang}>triton.language</A>, imported as <C>tl</C>. If you have only
+        written CUDA, or neither, these four ideas are all the Triton you need.
       </P>
       <H3>1. You write one tile; Triton runs it everywhere</H3>
       <P>
         A Triton kernel is a function that runs many times in parallel. Each copy is called a
-        program, and the set of all of them is the grid. A program asks which one it is with
-        <C>tl.program_id</C> and works out which rows and columns of C it owns.
+        program, and the set of all of them is the grid. A program asks which one it is with{" "}
+        <C>tl.program_id</C> and works out which rows and columns of C it owns. In CUDA terms a
+        program is a{" "}<A href={L.cudaGrids}>thread block</A>, and the grid is the same grid.
+      </P>
+      <P>
+        You choose the grid when you launch the kernel. For a 4096 × 4096 matrix and 32 × 32
+        tiles it is 128 × 128, so 16,384 copies of the same function, each with a different id.
       </P>
       <Figure title="Diagram · the grid of programs">
         <ProgramGridDiagram />
@@ -419,12 +498,23 @@ export default function TritonMatmulPost() {
         every row the program owns, in one value. Loads, multiplies and stores all act on blocks
         like this. There is no loop over threads; the compiler decides how threads share the block.
       </P>
+      <P>
+        If you know NumPy this will feel familiar, and the same broadcasting rules apply. The
+        difference is that the sizes must be known when the kernel is compiled. That is what{" "}
+        <C>tl.constexpr</C> marks in the code below: a value fixed at compile time, like a tile
+        size.
+      </P>
       <H3>3. Memory is one long line</H3>
       <P>
-        A matrix arrives as a pointer to its first element, with the rows laid end to end. To load
-        a 2D block you build a 2D block of addresses: <C>rows[:, None]</C> is a column,
-        <C>ks[None, :]</C> is a row, and <C>rows[:, None] * N + ks[None, :]</C> is every
-        (row, k) pair.
+        A matrix arrives as a pointer to its first element, with the rows laid end to end. This
+        layout is called <A href={L.rowMajor}>row-major</A>. Element (row, col) of an N-wide
+        matrix sits at position <C>row * N + col</C> from the start.
+      </P>
+      <P>
+        To load a 2D block you build a 2D block of addresses. <C>rows[:, None]</C> turns the rows
+        into a column, <C>ks[None, :]</C> turns the k indices into a row, and adding a column to a
+        row gives every combination. So <C>rows[:, None] * N + ks[None, :]</C> is the address of
+        every (row, k) pair, and a single <C>tl.load</C> on it fetches the whole block.
       </P>
       <Figure title="Diagram · why the address is row · N + column">
         <FlatMemoryDiagram />
@@ -433,8 +523,13 @@ export default function TritonMatmulPost() {
       <P>
         This is the big difference from the CUDA post. There you choose the tensor-core
         instruction, write the barriers and schedule the warps by hand. In Triton you describe
-        the math and a handful of knobs, and the compiler emits the PTX. So part of this worklog
-        is reading that PTX to see what we were given.
+        the math and a handful of knobs, and the compiler emits the PTX.
+      </P>
+      <P>
+        <A href={L.ptx}>PTX</A> is NVIDIA&apos;s assembly language for GPUs: the list of low-level
+        instructions the hardware will actually run. Triton keeps the PTX of every kernel it
+        compiles, so we can open it and look. Part of this worklog is doing exactly that, to see
+        what we were given.
       </P>
       <P>Put together, the skeleton shared by every kernel below is this:</P>
       <CodeBlock code={SKELETON_CODE} language="python" title="the shape of every kernel" highlightedLines={[15]} />
@@ -445,8 +540,9 @@ export default function TritonMatmulPost() {
 
       <H2>The machine: an RTX 5090</H2>
       <P>
-        Before the first kernel, a look at the card it runs on. Every kernel in this post is an
-        answer to some limit of this hardware, so it helps to have the picture in mind.
+        Before the first kernel, a look at the card it runs on, the{" "}
+        <A href={L.rtx5090}>GeForce RTX 5090</A>. Every kernel in this post is an answer to some
+        limit of this hardware, so it helps to have the picture in mind.
       </P>
       <Figure
         title="Diagram · an RTX 5090 from the outside in"
@@ -463,7 +559,8 @@ export default function TritonMatmulPost() {
         memory where our matrices live.
       </P>
       <P>
-        Threads on an SM run in groups of 32 called <B>warps</B>. All 32 threads of a warp execute
+        Threads on an SM run in groups of 32 called <A href={L.cudaWarps}>warps</A>. All 32
+        threads of a warp execute
         the same instruction at the same moment, each on its own data. This is where the hardware
         meets Triton: one Triton program is a team of <C>num_warps</C> warps, and it runs from
         start to finish on a single SM. With <C>num_warps = 4</C> that is 128 threads computing
@@ -474,6 +571,15 @@ export default function TritonMatmulPost() {
         there are 2,048 programs for 170 SMs. So the programs queue up. An SM holds at most
         1,536 threads, which is 12 of our 128-thread programs, and fewer if they need more
         registers or scratch memory than it has. When one finishes the next one in line takes its place.
+      </P>
+      <P>
+        It also helps to see the storage as a ladder, from fast and tiny to slow and huge. A
+        value a thread is working on sits in a <B>register</B>. Data that the threads of one
+        program pass between themselves sits in <B>shared memory</B>. Data that was used recently
+        by anyone sits in the <B>L2 cache</B>. Everything else is in <B>main memory</B>. Each
+        step down is larger and slower, and most of the work in this post is about keeping the
+        data we need on the upper steps. NVIDIA lists these limits for every generation in the{" "}
+        <A href={L.cudaCaps}>compute capabilities tables</A> of the CUDA guide.
       </P>
       <P>
         The parts of this picture come back one by one in the kernels that follow:
@@ -491,10 +597,20 @@ export default function TritonMatmulPost() {
         <Li><B>GPU:</B> NVIDIA GeForce RTX 5090, 32 GB, power cap 575 W. Driver 595.99.02.</Li>
         <Li><B>Software:</B> PyTorch 2.11.0+cu130, Triton 3.6.0, Python 3.12.</Li>
         <Li><B>Matrices:</B> square, M = N = K. fp16 inputs, fp32 accumulation, fp16 output. All row-major. Filled from a normal distribution with mean 0 and standard deviation 1.</Li>
-        <Li><B>Baseline:</B> <C>torch.matmul</C>, which calls cuBLAS.</Li>
+        <Li><B>Baseline:</B> <A href={L.torchMatmul}>torch.matmul</A>, which calls cuBLAS.</Li>
         <Li><B>Speed:</B> TFLOPS, computed as <C>2 · N³ / time</C>. One multiply and one add for each of the N³ terms.</Li>
         <Li><B>Correctness:</B> every kernel is compared with the cuBLAS result on every run.</Li>
       </Ul>
+      <P>
+        Two of those lines deserve a sentence each. <B>fp16</B> is{" "}
+        <A href={L.fp16}>half precision</A>: a 16-bit number with about three significant decimal
+        digits. It is the usual format for neural-network inference, it takes half the memory of
+        fp32, and it is what the tensor cores are fastest at. <B>TFLOPS</B> means trillions of
+        floating-point operations per second. A matrix product of size N is 2 · N³ operations, so
+        for N = 4096 that is 137 billion, and a kernel that finishes in 0.66 milliseconds is
+        running at about 207 TFLOPS. Higher is better, and it lets us compare different sizes on
+        one scale.
+      </P>
       <P>
         All percentages in this post are against cuBLAS on this same 5090. They are not comparable
         with H100 numbers: the original post measures cuBLAS at 716 TFLOPS there, and on this card
@@ -515,16 +631,33 @@ export default function TritonMatmulPost() {
         contribution to the tile is an outer product: the column of A for our rows, times the row
         of B for our columns.
       </P>
+      <P>
+        An outer product multiplies every element of a column by every element of a row. The
+        column (1, 2) times the row (3, 4, 5) gives a 2 × 3 block: (3, 4, 5) on top and (6, 8, 10)
+        below. In the kernel, <C>a[:, None] * b[None, :]</C> does this for a column of 32 and a
+        row of 32, giving the 32 × 32 contribution of one k. Add up the contributions of all 4,096
+        values of k and the tile is done.
+      </P>
       <Figure title="Diagram · one k at a time">
         <OuterProductDiagram />
       </Figure>
       <CodeBlock code={K1_CODE} language="python" title="k0_naive.py · the loop" />
       <P>
         Two things make this slow, and both are instructive. First, each multiply-add is done by
-        an ordinary <C>fma</C> instruction, one pair of numbers at a time. Second, look at the two
-        loads. <C>B[k, cols]</C> reads 32 neighbours from one row: 64 bytes in a single stretch of
-        memory. <C>A[rows, k]</C> reads one element from each of 32 different rows, and at N =
-        4096 consecutive rows are 8 KB apart. Same number of values, very different cost.
+        an ordinary <C>fma</C> instruction. <C>fma</C> is fused multiply-add: it computes{" "}
+        <C>a · b + c</C> for one pair of numbers. It is what a GPU thread uses for everyday
+        arithmetic, and the tensor cores are not involved at all.
+      </P>
+      <P>
+        Second, look at the two loads. <C>B[k, cols]</C> reads 32 neighbours from one row: 64
+        bytes in a single stretch of memory. <C>A[rows, k]</C> reads one element from each of 32
+        different rows. A row at N = 4096 is 4096 × 2 bytes long, so consecutive elements of that
+        load are 8 KB apart. Same number of values, very different cost: memory is fetched in
+        stretches, and the first load needs one stretch where the second needs 32.
+      </P>
+      <P>
+        This kernel is our floor. It is correct, it uses the same tiles as everything that
+        follows, and it shows what the card does without its special hardware.
       </P>
       <Perf value="11.8 TFLOPS · 5.7% of cuBLAS" note="N = 4096, 32 × 32 tiles. PTX: mma 0, fma 4." />
 
@@ -536,14 +669,25 @@ export default function TritonMatmulPost() {
       </P>
       <CodeBlock code={K2_CODE} language="python" title="k1_naive.py · the loop" highlightedLines={[8, 9]} />
       <P>
+        The two highlighted lines are the whole idea, so here they are slowly. <C>a</C> has shape
+        (BM, BK) and <C>b</C> has shape (BK, BN). Adding an empty axis to each lines them up:{" "}
+        <C>a[:, :, None]</C> is (BM, BK, 1) and <C>b[None, :, :]</C> is (1, BK, BN). Multiplying
+        them gives a (BM, BK, BN) block holding every product <C>a[i, k] · b[k, j]</C>. Summing
+        over the middle axis adds up the k terms for each (i, j), which is exactly the formula
+        for one element of C. It also fixes the second problem of Kernel 1: both loads now read
+        rows of neighbours.
+      </P>
+      <P>
         There is no tensor-core call anywhere in that code. It is a multiply and a sum. But it
         runs more than five times faster than Kernel 1, and the reason is in the PTX. Triton keeps
-        the assembly it generates, so we can count instructions:
+        the assembly it generates for each compiled kernel, so a short script can count the
+        instructions in it:
       </P>
       <CodeBlock code={PTX_OUTPUT} language="bash" title="terminal · instruction counts in the generated PTX" showLineNumbers={false} />
       <P>
         <C>k0</C> is Kernel 1 and contains only <C>fma</C>. <C>k1</C> is this kernel, and it
-        contains <C>mma</C> and no <C>fma</C> at all. <C>mma</C> is matrix-multiply-accumulate:
+        contains <C>mma</C> and no <C>fma</C> at all.{" "}
+        <A href={L.ptxMma}>mma</A> is matrix-multiply-accumulate:
         a whole small matrix product in one instruction, executed by the tensor cores. Triton
         recognised the multiply-then-sum pattern as a matrix product and emitted a tensor-core
         instruction in <C>tf32</C> mode, the tensor-core format for fp32 inputs.
@@ -555,6 +699,13 @@ export default function TritonMatmulPost() {
       <Perf value="62.0 TFLOPS · 29.9% of cuBLAS" note="N = 4096, 32 × 32 tiles, BK = 8. PTX: mma.sync m16n8k8, tf32." />
 
       <H2>The tensor core on an RTX 5090</H2>
+      <P>
+        A <A href={L.tensorCores}>tensor core</A> is a circuit inside each SM that does one thing:
+        multiply two small matrices and add the result to a third. Ordinary arithmetic units
+        handle one pair of numbers per instruction. A tensor core handles a whole small matrix
+        product per instruction, which is why it is so much faster for this job. NVIDIA added
+        them for deep learning, where almost all the time goes into matrix products.
+      </P>
       <P>
         Before using the tensor cores on purpose, it helps to see what one instruction does. This
         is the fp16 instruction Triton emits on this card:
@@ -569,6 +720,13 @@ export default function TritonMatmulPost() {
       <Figure title="Diagram · what one mma instruction computes">
         <MmaDiagram />
       </Figure>
+      <P>
+        Count what that one instruction does. It produces 16 × 8 = 128 outputs, and each output
+        is a sum of 16 products. That is 2,048 multiply-adds in a single instruction, against one
+        for the <C>fma</C> of Kernel 1. The word accumulate matters too: the instruction adds its
+        result to the running total it is given, so a chain of them along k builds up the tile
+        with no separate add step.
+      </P>
       <H3>mma and wgmma</H3>
       <P>
         This is where the 5090 story parts from the H100 story. There are two families of
@@ -580,7 +738,8 @@ export default function TritonMatmulPost() {
         output block is small and fixed: 16 × 8.
       </P>
       <P>
-        <C>wgmma</C> is warp-group <C>mma</C>, added for Hopper, the generation of the H100. A
+        <A href={L.ptxWgmma}>wgmma</A> is warp-group <C>mma</C>, added for Hopper, the generation
+        of the H100. A
         group of four warps runs one instruction together. It can read its inputs directly from
         shared memory, it runs asynchronously so the threads can do other work meanwhile, and one
         instruction can produce up to a 64 × 256 block. The original post is built on it. Much of
@@ -616,7 +775,8 @@ export default function TritonMatmulPost() {
       <P>
         We could not use <C>wgmma</C> here, and it is not a Triton setting we missed.{" "}
         <C>wgmma</C> is an instruction of the Hopper chip. The 5090 is a different chip (the
-        driver reports it as compute capability 12.0, where Hopper is 9.0) and does not have it.
+        driver reports it as compute capability 12.0, where the H100 is 9.0, as in{" "}
+        <A href={L.cudaGpus}>NVIDIA&apos;s list</A>) and does not have it.
         So Triton emits <C>mma</C> for this card, which is what the PTX above shows. NVIDIA&apos;s own
         library does the same: later in this post a trace shows cuBLAS running a kernel built on
         the 16 × 8 × 16 <C>mma</C> on this card too.
@@ -655,10 +815,18 @@ export default function TritonMatmulPost() {
       </P>
       <CodeBlock code={K3_CODE} language="python" title="k2_dot.py · the loop" highlightedLines={[5]} />
       <P>
-        <C>tl.dot(a, b, acc)</C> means <C>acc + a @ b</C>. It returns the new total, which is why
-        it is assigned back to <C>acc</C>. The mix of types is deliberate. fp16 inputs halve the
-        memory traffic and are what the tensor core is built for. The fp32 running total keeps
-        4096 additions accurate, with a single rounding to fp16 at the final store.
+        <A href={L.tritonDot}>tl.dot(a, b, acc)</A> means <C>acc + a @ b</C>: the matrix product
+        of the two chunks, added to the running total. It returns the new total, which is why it
+        is assigned back to <C>acc</C>. This is the same shape as the <C>mma</C> instruction
+        itself, multiply two matrices and accumulate, so the compiler can map one onto the other
+        directly: it cuts the chunk into 16 × 8 pieces and emits one <C>mma</C> for each.
+      </P>
+      <P>
+        The mix of types is deliberate. fp16 inputs halve the memory traffic and are what the
+        tensor core is built for. But fp16 holds only about three significant digits, and each
+        element of C is a sum of 4,096 products. Adding thousands of small terms into a
+        three-digit total would lose most of them. So the running total is kept in fp32, and the
+        result is rounded to fp16 once, at the final store.
       </P>
       <CodeBlock code={K3_OUTPUT} language="bash" title="terminal · first run of Kernel 3" showLineNumbers={false} />
       <P>
@@ -686,8 +854,17 @@ export default function TritonMatmulPost() {
         <Li><B>num_warps</B> is the team size, in groups of 32 threads. More threads share the work, but fewer teams fit on the GPU at once.</Li>
       </Ul>
       <P>
+        Here is why a bigger tile means less memory traffic. In one step along k a program loads
+        a BM × BK chunk of A and a BK × BN chunk of B, and uses them for BM × BN × BK
+        multiply-adds. Divide the work by the values loaded and BK cancels, leaving{" "}
+        <C>BM · BN / (BM + BN)</C> multiply-adds per value loaded. For a 64 × 64 tile that is 32.
+        For 64 × 128 it is about 43. For 128 × 128 it is 64. The bigger the tile, the more use
+        each loaded value gets.
+      </P>
+      <P>
         The limit on tile size is registers. The running total lives in registers, one value per
-        output element, spread over the team&apos;s threads, and a thread has at most 255. When a thread
+        output element, spread over the team&apos;s threads, and a thread has{" "}
+        <A href={L.cudaCaps}>at most 255</A>. When a thread
         runs out, values spill to memory and the kernel slows down sharply. This is the same wall
         the original post hits when it grows its tile, and its fix is the same idea as raising
         <C>num_warps</C>: more threads, fewer registers each.
@@ -725,6 +902,17 @@ export default function TritonMatmulPost() {
         Triton has the same idea as a compiler option. <C>num_stages</C> is how many chunks are in
         flight at once. With 1, the program loads, waits, multiplies. With 3, the loads for the
         next two iterations are already under way while the current chunk is being multiplied.
+      </P>
+      <P>
+        Think of a kitchen. With one stage the cook asks for the next ingredient only after
+        finishing the current dish, and stands idle until it arrives. With three stages the next
+        two ingredients were ordered while the cook was still busy, so there is always something
+        ready to work on. The cost is counter space: every chunk in flight has to wait somewhere,
+        which is why more stages are not automatically better.
+      </P>
+      <P>
+        The kernel code does not change at all. The loop is the same; the compiler reorders the
+        loads inside it.
       </P>
       <Figure title="Diagram · num_stages = 1 against num_stages = 3">
         <PipelineDiagram />
@@ -793,9 +981,18 @@ export default function TritonMatmulPost() {
         So we choose the order. Use a 1D grid, so each program has a single id, and translate the
         id into a tile row and column so that ids fill a band of <C>GROUP_M</C> rows at a time,
         going down the band first and then stepping across. It is ten lines at the top of the
-        kernel, and nothing else changes.
+        kernel, and nothing else changes. The trick comes from the{" "}
+        <A href={L.tritonMatmul}>Triton matrix multiplication tutorial</A>.
       </P>
       <CodeBlock code={K6_CODE} language="python" title="k3_grouped.py · from program id to tile" />
+      <P>
+        A worked example makes the mapping concrete. At N = 8192 with 64 × 128 tiles there are
+        128 tile rows and 64 tile columns. Take <C>GROUP_M = 64</C>, so a band is 64 rows tall
+        and holds 64 × 64 = 4,096 tiles. Programs 0 to 63 get tile rows 0 to 63 in column 0.
+        Program 64 goes back to row 0 and moves to column 1. This continues across the band, and
+        program 4,096 starts the second band at row 64, column 0. At any moment the tiles that
+        are running sit in a few neighbouring columns of one band.
+      </P>
       <P>
         <C>GROUP_M = 1</C> is plain row order. <C>GROUP_M</C> equal to the number of tile rows is
         plain column order. Everything in between is a band. Here is the speed for each band
@@ -832,7 +1029,13 @@ export default function TritonMatmulPost() {
         Every call has a fixed starting cost. Python packages the arguments and hands the job to
         the driver. It is a few microseconds whatever the matrix size. At N = 8192 one multiply
         takes about 5,000 microseconds and the cost disappears. At N = 4096 it takes about 650,
-        and the same few microseconds become a visible slice.
+        and the same few microseconds become a visible slice. Five microseconds is 0.8% of 650
+        and 0.1% of 5,000.
+      </P>
+      <P>
+        A GPU call also returns before the work is finished. The call only puts the job in a
+        queue, and{" "}<A href={L.torchSync}>torch.cuda.synchronize</A> is what waits for the
+        queue to empty. That gives two honest ways to time a kernel.
       </P>
       <Figure title="Diagram · what the clock covers">
         <LaunchDiagram />
@@ -865,6 +1068,13 @@ export default function TritonMatmulPost() {
         and can simplify the address arithmetic around every load and store. The price is one
         compile per matrix size, which is paid once and discarded in warm-up.
       </P>
+      <P>
+        Why would a constant help? When N is unknown, <C>row * N</C> has to be a real
+        multiplication, and the loop has to check a value it only learns at run time. When N is
+        the constant 4096, a compiler is free to fold it into the surrounding arithmetic, and it
+        knows the loop runs exactly 128 times. I did not read the PTX to see which of these it
+        did. What I measured is the result:
+      </P>
       <Figure title="Measured · before and after, as % of cuBLAS" caption="20 paired rounds, back-to-back timing. The same 1.6 points at both sizes.">
         <ConstNChart />
       </Figure>
@@ -886,10 +1096,17 @@ export default function TritonMatmulPost() {
       </P>
       <P>
         Filling a grid so that nearby positions in the order are nearby in space is a
-        well-studied problem, and the classic answer is the Hilbert curve. It visits every cell
+        well-studied problem, and the classic answer is the{" "}
+        <A href={L.hilbert}>Hilbert curve</A>. It visits every cell
         of a square grid by only ever stepping to a neighbouring cell. Take any stretch of the
         curve and the cells it covers form a compact patch. It is the final optimization in the
         original post, and it has no setting to tune.
+      </P>
+      <P>
+        The curve is built by repetition. On a 2 × 2 grid it is a U shape through the four cells.
+        To cover a 4 × 4 grid, put a small U in each quarter, turn the two at the open end so the
+        ends meet, and join them. Repeat for 8 × 8, 16 × 16 and so on. Because every level is
+        made of compact quarters, any run of consecutive cells stays inside a small area.
       </P>
       <Figure
         title="Animation · grouped bands against a Hilbert curve"
@@ -1007,7 +1224,8 @@ export default function TritonMatmulPost() {
       <H2>Proof: a second stopwatch</H2>
       <P>
         A few percent over NVIDIA&apos;s own library, from Python, deserves a check with an instrument
-        that is not ours. Nsight Systems records when every GPU kernel starts and ends, as seen by
+        that is not ours. <A href={L.nsys}>Nsight Systems</A> is NVIDIA&apos;s own profiler. It
+        records when every GPU kernel starts and ends, as seen by
         the driver. Python, PyTorch, the Triton launcher and our timer are all outside that
         measurement. cuBLAS and our kernel were run in turns inside one process, 33 times each.
       </P>
@@ -1032,7 +1250,7 @@ export default function TritonMatmulPost() {
       </P>
       <CodeBlock code={"cutlass_80_tensorop_f16_s16816gemm_relu_f16_128x64_64x3_nn_align8"} language="bash" title="the cuBLAS kernel at N = 4096 and 8192" showLineNumbers={false} />
       <Ul>
-        <Li><C>cutlass</C>: it comes from CUTLASS, NVIDIA&apos;s template library for matrix multiplication.</Li>
+        <Li><C>cutlass</C>: it comes from <A href={L.cutlass}>CUTLASS</A>, NVIDIA&apos;s open-source template library for matrix multiplication.</Li>
         <Li><C>_80_</C>: it is built for the sm_80 generation.</Li>
         <Li><C>s16816</C>: the 16 × 8 × 16 tensor-core instruction. The same <C>mma</C> shape Triton emits for us, which fits the bit-identical output we saw in Kernel 3.</Li>
         <Li><C>128x64_64x3</C>: I read this as a 128 × 64 tile, k-chunks of 64 and 3 stages, the same family of settings our sweep explored. At N = 2048 the name changes to <C>128x128_32x4</C>.</Li>
@@ -1068,7 +1286,7 @@ export default function TritonMatmulPost() {
       </P>
       <P>
         For large N the kernel is limited by power, as in the original post. The benchmark reads
-        the GPU&apos;s power draw while each kernel runs:
+        the GPU&apos;s power draw with <A href={L.nvidiaSmi}>nvidia-smi</A> while each kernel runs:
       </P>
       <Figure
         title="Measured · power draw while running"
@@ -1107,11 +1325,17 @@ export default function TritonMatmulPost() {
 
       <H2>Resources</H2>
       <Ul>
-        <Li>Pranjal Shankhdhar, <em>Outperforming cuBLAS on H100: a Worklog</em>. The post this one follows.</Li>
-        <Li>Simon Boehm, <em>How to Optimize a CUDA Matmul Kernel for cuBLAS-like Performance</em>. The post that one follows.</Li>
-        <Li>The Triton matrix multiplication tutorial, which introduces grouped ordering.</Li>
-        <Li>The PTX guide, for the <C>mma</C> and <C>wgmma</C> instruction formats.</Li>
-        <Li>CUTLASS, the library behind the cuBLAS kernel seen in the trace.</Li>
+        <Li>Pranjal Shankhdhar, <A href={L.pranjal}>Outperforming cuBLAS on H100: a Worklog</A>. The post this one follows.</Li>
+        <Li>Simon Boehm, <A href={L.simon}>How to Optimize a CUDA Matmul Kernel for cuBLAS-like Performance: a Worklog</A>. The post that one follows.</Li>
+        <Li>Triton: the <A href={L.triton}>source repository</A>, the <A href={L.tritonLang}>triton.language reference</A>, the page for <A href={L.tritonDot}>tl.dot</A>, and the <A href={L.tritonMatmul}>matrix multiplication tutorial</A>, which introduces grouped ordering.</Li>
+        <Li>NVIDIA, <A href={L.ptx}>PTX ISA reference</A>, with the sections on <A href={L.ptxMma}>mma</A> and <A href={L.ptxWgmma}>wgmma</A>.</Li>
+        <Li>NVIDIA, CUDA Programming Guide: <A href={L.cudaGrids}>thread blocks and grids</A>, <A href={L.cudaWarps}>warps</A>, and the <A href={L.cudaCaps}>compute capabilities tables</A> (registers per thread, shared memory per SM).</Li>
+        <Li>NVIDIA, <A href={L.cudaGpus}>CUDA GPU compute capability list</A> and the <A href={L.rtx5090}>RTX 5090 product page</A>.</Li>
+        <Li>NVIDIA, <A href={L.tensorCores}>Programming Tensor Cores in CUDA 9</A>, the original introduction to tensor cores.</Li>
+        <Li>NVIDIA, <A href={L.cublas}>cuBLAS documentation</A>, and <A href={L.cutlass}>CUTLASS</A>, the library behind the cuBLAS kernel seen in the trace.</Li>
+        <Li>NVIDIA, <A href={L.nsys}>Nsight Systems user guide</A> and the <A href={L.nvidiaSmi}>nvidia-smi manual</A>.</Li>
+        <Li>PyTorch, <A href={L.torchMatmul}>torch.matmul</A> and <A href={L.torchSync}>torch.cuda.synchronize</A>.</Li>
+        <Li>Wikipedia, <A href={L.hilbert}>Hilbert curve</A>, <A href={L.rowMajor}>row- and column-major order</A> and <A href={L.fp16}>half-precision floating point</A>.</Li>
       </Ul>
 
       <H2>Appendix: how the numbers are measured</H2>

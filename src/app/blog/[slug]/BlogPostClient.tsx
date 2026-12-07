@@ -9,7 +9,7 @@ const COMPONENT_POSTS: Record<string, { title: string; date: string; readTime: s
   "triton-vs-cublas-rtx-5090": {
     title: "Outperforming cuBLAS on an RTX 5090 with Triton: a Worklog",
     date: "Dec 5, 2026",
-    readTime: "30 min",
+    readTime: "40 min",
     Component: TritonMatmulPost,
   },
   "cuda-graphs-explained": {
