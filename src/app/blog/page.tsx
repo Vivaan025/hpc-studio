@@ -3,6 +3,16 @@ import { BlogPost } from "@/lib/types";
 
 const BLOG_POSTS: BlogPost[] = [
   {
+    slug: "triton-vs-cublas-rtx-5090",
+    title: "Outperforming cuBLAS on an RTX 5090 with Triton: a Worklog",
+    date: "2026-12-05",
+    author: "HPC Studio",
+    tags: ["Triton", "Matrix Multiplication", "Tensor Cores", "Benchmarking"],
+    excerpt: "A matmul kernel in a few dozen lines of Python, built step by step from 5% of cuBLAS to 1 to 8% faster at N = 2048 to 16384, and still slower at small sizes. Every number, the things that did not work, and an independent check with Nsight Systems. With an interactive look at why the order of tiles matters.",
+    readTime: "30 min",
+    difficulty: "advanced",
+  },
+  {
     slug: "cuda-graphs-explained",
     title: "CUDA Graphs: Stop Paying the Launch Tax",
     date: "2026-10-31",

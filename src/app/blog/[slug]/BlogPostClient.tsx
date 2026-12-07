@@ -2,9 +2,16 @@
 
 import Link from "next/link";
 import CudaGraphsPost from "@/components/blog/posts/CudaGraphsPost";
+import TritonMatmulPost from "@/components/blog/posts/TritonMatmulPost";
 
 // Posts that are written as React components (so they can embed simulations)
 const COMPONENT_POSTS: Record<string, { title: string; date: string; readTime: string; Component: React.ComponentType }> = {
+  "triton-vs-cublas-rtx-5090": {
+    title: "Outperforming cuBLAS on an RTX 5090 with Triton: a Worklog",
+    date: "Dec 5, 2026",
+    readTime: "30 min",
+    Component: TritonMatmulPost,
+  },
   "cuda-graphs-explained": {
     title: "CUDA Graphs: Stop Paying the Launch Tax",
     date: "Oct 31, 2026",
