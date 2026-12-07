@@ -401,7 +401,7 @@ export default function TritonMatmulPost() {
         its terminal output next to it.
       </P>
       <P>
-        <A href={L.cublas}>cuBLAS</A> is NVIDIA&apos;s own library of linear-algebra kernels. When
+        <A href={L.cublas}>cuBLAS </A> is NVIDIA&apos;s own library of linear-algebra kernels. When
         PyTorch multiplies two matrices on a GPU, cuBLAS is what runs. It is written by the people
         who design the hardware and has been tuned for years, which makes it the natural thing to
         measure against.
