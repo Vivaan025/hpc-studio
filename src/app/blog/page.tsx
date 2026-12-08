@@ -3,6 +3,16 @@ import { BlogPost } from "@/lib/types";
 
 const BLOG_POSTS: BlogPost[] = [
   {
+    slug: "triton-matmul-from-the-ground-up",
+    title: "Triton Matmul from the Ground Up",
+    date: "2026-12-08",
+    author: "HPC Studio",
+    tags: ["Triton", "Matrix Multiplication", "Tiling", "Fundamentals"],
+    excerpt: "How a tiled matmul kernel in Triton works, starting from nothing: tiles, BM, BN and BK, program ids, row-major addresses, and the loop along k. Interactive diagrams you can step through, and questions to check yourself at each stage. The companion to the cuBLAS worklog.",
+    readTime: "20 min",
+    difficulty: "beginner",
+  },
+  {
     slug: "triton-vs-cublas-rtx-5090",
     title: "Outperforming cuBLAS on an RTX 5090 with Triton: a Worklog",
     date: "2026-12-05",

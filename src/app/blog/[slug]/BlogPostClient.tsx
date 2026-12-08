@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import CudaGraphsPost from "@/components/blog/posts/CudaGraphsPost";
 import TritonMatmulPost from "@/components/blog/posts/TritonMatmulPost";
+import TritonBasicsPost from "@/components/blog/posts/TritonBasicsPost";
 
 // Posts that are written as React components (so they can embed simulations)
 const COMPONENT_POSTS: Record<string, { title: string; date: string; readTime: string; Component: React.ComponentType }> = {
+  "triton-matmul-from-the-ground-up": {
+    title: "Triton Matmul from the Ground Up",
+    date: "Dec 8, 2026",
+    readTime: "20 min",
+    Component: TritonBasicsPost,
+  },
   "triton-vs-cublas-rtx-5090": {
     title: "Outperforming cuBLAS on an RTX 5090 with Triton: a Worklog",
     date: "Dec 5, 2026",
@@ -141,6 +149,96 @@ __shared__ float tile[32][32 + 1]; // +1 padding eliminates conflicts
   },
 };
 
+interface IndexItem { id: string; label: string; part: boolean }
+
+/* Top-level headings of the post that should appear in the index. */
+function scanHeadings(root: HTMLElement): IndexItem[] {
+  const seen = new Set<string>();
+  return Array.from(root.querySelectorAll<HTMLElement>("h2"))
+    .filter((h) => !h.closest("aside"))
+    .map((h) => {
+      const label = h.dataset.tocLabel || h.textContent || "";
+      if (!h.id) {
+        const base = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "section";
+        let id = base;
+        for (let n = 2; seen.has(id) || document.getElementById(id); n++) id = `${base}-${n}`;
+        h.id = id;
+      }
+      seen.add(h.id);
+      h.style.scrollMarginTop = "5.5rem";
+      return { id: h.id, label, part: h.dataset.toc === "part" };
+    });
+}
+
+/*
+ * The index down the left side of a post. It is built from the post's own
+ * headings once the post is on the page, so posts do not have to list them.
+ * A heading marked data-toc="part" is shown as a part, with the headings
+ * after it nested under it.
+ */
+function PostIndex({ contentId }: { contentId: string }) {
+  const [items, setItems] = useState<IndexItem[]>([]);
+  const [active, setActive] = useState("");
+
+  useEffect(() => {
+    const root = document.getElementById(contentId);
+    if (!root) return;
+    let found: IndexItem[] = [];
+    const onScroll = () => {
+      let current = "";
+      for (const it of found) {
+        const el = document.getElementById(it.id);
+        if (el && el.getBoundingClientRect().top <= 120) current = it.id;
+      }
+      setActive(current);
+    };
+    const raf = requestAnimationFrame(() => {
+      found = scanHeadings(root);
+      setItems(found);
+      // The ids did not exist when the page loaded, so honour a deep link now.
+      const wanted = decodeURIComponent(window.location.hash.slice(1));
+      if (found.some((it) => it.id === wanted)) document.getElementById(wanted)?.scrollIntoView();
+      onScroll();
+    });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [contentId]);
+
+  const hasParts = items.some((i) => i.part);
+  return (
+    <nav aria-label="In this post" className="hidden xl:block w-52 shrink-0 pt-10">
+      <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-2">
+        {items.length > 0 && (
+          <>
+            <div className="text-[10px] font-mono text-[#967f5e] uppercase tracking-widest mb-3">In this post</div>
+            <ul className="space-y-1.5 border-l border-[#dccfb2]">
+              {items.map((it) => {
+                const on = it.id === active;
+                return (
+                  <li key={it.id}>
+                    <a
+                      href={`#${it.id}`}
+                      aria-current={on ? "location" : undefined}
+                      className={`block -ml-px border-l-2 text-xs leading-snug transition-colors ${
+                        it.part ? "pl-3 mt-3 first:mt-0 font-semibold text-[#2a1c0d]" : hasParts ? "pl-6" : "pl-3"
+                      } ${on ? "border-[#2a1c0d] text-[#2a1c0d] font-semibold" : `border-transparent hover:text-[#2a1c0d] ${it.part ? "" : "text-[#967f5e]"}`}`}
+                    >
+                      {it.label}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </div>
+    </nav>
+  );
+}
+
 export default function BlogPostClient({ slug }: { slug: string }) {
   const componentPost = COMPONENT_POSTS[slug];
   const post = componentPost ?? POSTS[slug];
@@ -188,7 +286,9 @@ export default function BlogPostClient({ slug }: { slug: string }) {
   };
 
   return (
-    <div className={`${componentPost ? "max-w-5xl" : "max-w-3xl"} mx-auto px-4 sm:px-6`}>
+    <div className="xl:flex xl:justify-center xl:gap-4 xl:px-4">
+    <PostIndex key={slug} contentId="post-content" />
+    <div className={`${componentPost ? "max-w-5xl" : "max-w-3xl"} w-full min-w-0 mx-auto xl:mx-0 px-4 sm:px-6`}>
       <section className="py-10 border-b border-[#dccfb2]">
         <Link href="/blog" className="text-xs text-[#967f5e] hover:text-[#5e4a30] transition-colors font-mono">
           ← Back to Blog
@@ -203,9 +303,10 @@ export default function BlogPostClient({ slug }: { slug: string }) {
         </div>
       </section>
 
-      <section className="py-8">
+      <section id="post-content" className="py-8">
         {componentPost ? <componentPost.Component /> : renderContent(POSTS[slug].content)}
       </section>
+    </div>
     </div>
   );
 }
