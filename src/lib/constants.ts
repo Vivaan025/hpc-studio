@@ -7,7 +7,8 @@ export const SITE = {
 } as const;
 
 export const NAV_LINKS = [
-  { label: "Learn", href: "/learn" },
+  // Learn section hidden for now; uncomment to bring it back.
+  // { label: "Learn", href: "/learn" },
   { label: "Kernels", href: "/kernels" },
   { label: "Blog", href: "/blog" },
 ] as const;
