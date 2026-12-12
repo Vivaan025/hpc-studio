@@ -1,6 +1,12 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { KERNELS } from "@/data/kernels";
 import GpuPlayground from "@/components/home/GpuPlayground";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+  openGraph: { url: "/" },
+};
 
 const difficultyLabel: Record<string, string> = {
   beginner: "Beginner",

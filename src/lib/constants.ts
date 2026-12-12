@@ -1,7 +1,8 @@
 export const SITE = {
   name: "HPC Studio",
   description: "Interactive CUDA kernel visualizations — see what happens inside the GPU",
-  url: "https://hpcstudio.dev",
+  // Public address with no trailing slash; set in next.config.ts.
+  url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
   github: "https://github.com/vivaan025/hpc-studio",
   twitter: "https://x.com/LakhaniVivaan",
 } as const;
